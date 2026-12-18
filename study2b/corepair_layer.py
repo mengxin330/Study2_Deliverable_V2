@@ -117,13 +117,16 @@ class CorePairResidualRecdel(CorePairRecdel):
 
     The residual is bounded by construction: ``r = 3 * sigmoid(theta)`` so the
     learned value never leaves [0, 3] and the 2-bit budget holds.  ``theta`` is
-    initialised to -10, i.e. r ~ 0, so the initial delay field equals model A's.
+    initialised to -2 (r = 0.363), which keeps the sigmoid out of its saturated
+    region while still rounding to 0 -- the initial delay field equals model A's.
+    (At -10 the gradient was ~2400x smaller and the residual did not learn: after
+    10 epochs only 42 of 65,536 residuals were non-zero.)
     Setting ``round_residual = True`` switches the forward to the integer values
     the hardware would store, which is what the reported accuracy must use.
     """
 
     round_residual = False
-    RESIDUAL_LOGIT_INIT = -10.0
+    RESIDUAL_LOGIT_INIT = -2.0
 
     def __init__(self, config, neurons, neuron_module=None, assign=None):
         super().__init__(config, neurons, neuron_module, assign)
