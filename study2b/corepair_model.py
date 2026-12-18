@@ -16,7 +16,7 @@ from delrec.networks_shd import (SNN, SNN_synaptic_recurrent_delays,
 from .corepair_layer import CorePairRecdel, CorePairResidualRecdel
 
 
-def make_model_class(assign, residual=False, n_cores=64):
+def make_model_class(assign, residual=False, residual_bits=2, n_cores=64):
     """Build an SNN class bound to one fixed placement.
 
     A closure rather than a global because the trainer instantiates the class from
@@ -24,7 +24,11 @@ def make_model_class(assign, residual=False, n_cores=64):
     """
     assign = torch.as_tensor(assign, dtype=torch.long)
     delay_cls = CorePairResidualRecdel if residual else CorePairRecdel
-    cls_name = "SNN_corepair_res" if residual else "SNN_corepair"
+    if residual:
+        cls_name = ("SNN_corepair_res" if residual_bits == 2
+                    else f"SNN_corepair_res{residual_bits}bit")
+    else:
+        cls_name = "SNN_corepair"
 
     class SNN_corepair(SNN_synaptic_recurrent_delays):
         def __init__(self, config):
@@ -47,8 +51,13 @@ def make_model_class(assign, residual=False, n_cores=64):
                         backend=config.backend, store_v_seq=config.store_v_seq,
                     ))
                 else:
-                    layers.append(delay_cls(config, layer_dim,
-                                            config.neuron_module, assign=assign))
+                    if residual:
+                        layers.append(delay_cls(config, layer_dim,
+                                                config.neuron_module, assign=assign,
+                                                residual_bits=residual_bits))
+                    else:
+                        layers.append(delay_cls(config, layer_dim,
+                                                config.neuron_module, assign=assign))
                 layers.append(spike_registrator())
                 layers.append(layer.Dropout(config.feedforward_dropout_rate, step_mode='m'))
             layers.append(torch.nn.Linear(dim_buffer, config.output_size, bias=config.bias))

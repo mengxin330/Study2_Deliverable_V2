@@ -113,12 +113,13 @@ class CorePairRecdel(synaptic_recdel):
 
 
 class CorePairResidualRecdel(CorePairRecdel):
-    """d_ij = D[core(i), core(j)] + r_ij, r_ij in {0,1,2,3} (model B).
+    """d_ij = D[core(i), core(j)] + r_ij, r_ij in {0, ..., 2^bits - 1} (model B).
 
-    ``r`` is a plain parameter clipped to [0, 3] and rounded in the forward pass,
-    with the straight-through estimator carrying the gradient
+    ``r`` is a plain parameter clipped to [0, 2^bits - 1] and rounded in the
+    forward pass, with the straight-through estimator carrying the gradient
     (``r + (round(r) - r).detach()``).  It starts at exactly 0, so with the same
-    seed the initial delay field equals model A's.
+    seed the initial delay field equals model A's.  ``residual_bits`` defaults to
+    2 (0..3); 3 gives 0..7 etc.
 
     Earlier versions parameterised r = 3*sigmoid(theta): at theta = -10 the
     gradient was too small to learn (42 of 65,536 residuals moved), and at
@@ -131,12 +132,15 @@ class CorePairResidualRecdel(CorePairRecdel):
     #: True -> plain round, used for the final evaluation
     round_residual = False
 
-    def __init__(self, config, neurons, neuron_module=None, assign=None):
+    def __init__(self, config, neurons, neuron_module=None, assign=None,
+                 residual_bits=2):
         super().__init__(config, neurons, neuron_module, assign)
+        self.residual_bits = int(residual_bits)
+        self._res_max = float((1 << self.residual_bits) - 1)
         self.residual_logits = torch.nn.Parameter(torch.zeros(neurons, neurons))
 
     def residual(self):
-        r = self.residual_logits.clamp(0.0, 3.0)
+        r = self.residual_logits.clamp(0.0, self._res_max)
         if self.round_residual:
             return r.round()
         return r + (r.round() - r).detach()

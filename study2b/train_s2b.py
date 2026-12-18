@@ -59,7 +59,9 @@ def main():
     ap.add_argument("--assign", required=True,
                     help="placement npz holding the 256 neuron-to-core numbers")
     ap.add_argument("--residual", action="store_true",
-                    help="model B: add a 2-bit residual per connection")
+                    help="model B: add a per-connection residual")
+    ap.add_argument("--residual-bits", type=int, default=2,
+                    help="width of the residual (default 2 -> values 0..3)")
     ap.add_argument("--seeds", default="1111")
     ap.add_argument("--epochs", default="10")
     ap.add_argument("--out", default=None)
@@ -80,7 +82,8 @@ def main():
     from delrec import networks_shd
     from study2b.corepair_model import make_model_class
 
-    cls = make_model_class(assign, residual=args.residual)
+    cls = make_model_class(assign, residual=args.residual,
+                           residual_bits=args.residual_bits)
     model_name = cls.__name__
     setattr(networks_shd, model_name, cls)
     print(f"model class: {model_name}")
@@ -95,7 +98,7 @@ def main():
               f"(was 65536)")
         if args.residual:
             r = layer.residual_logits
-            print(f"residual logits {tuple(r.shape)}, r in [0,3], "
+            print(f"residual logits {tuple(r.shape)}, r in [0,{int(layer._res_max)}], "
                   f"initial max r {float(layer.residual().max()):.4g}")
         x = torch.randn(cfg.time_step, 2, cfg.input_size).cuda()
         y = m(x)
@@ -112,8 +115,12 @@ def main():
         _patch_optimizer_for_residual()
 
     if args.out is None:
-        args.out = ("/content/work/exp/corepair_res_T100" if args.residual
-                    else "/content/work/exp/corepair_T100")
+        if args.residual:
+            tag = ("corepair_res_T100" if args.residual_bits == 2
+                   else f"corepair_res{args.residual_bits}bit_T100")
+            args.out = f"/content/work/exp/{tag}"
+        else:
+            args.out = "/content/work/exp/corepair_T100"
 
     sys.argv = [
         "train.py", "--dataset", args.dataset, "--model", model_name,

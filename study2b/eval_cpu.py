@@ -51,6 +51,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--delrec", default=r"D:\DelRec")
     ap.add_argument("--out", default=str(ROOT / "results" / "eval_cpu_three_models.json"))
+    ap.add_argument("--b-bits", type=int, default=2)
+    ap.add_argument("--b-ckpt",
+                    default=str(ROOT / "study2b" / "weight" / "corepair_res_T100_ste"
+                                / "corepair_res_T100_ste" / "best.pth"))
     args = ap.parse_args()
 
     root = pathlib.Path(args.delrec)
@@ -77,7 +81,8 @@ def main():
         np.load(study2 / "results" / "placement_k3_double100pct_cap16_retrained.npz")["assign"],
         dtype=torch.long)
     A_cls = make_model_class(assign, residual=False)
-    B_cls = make_model_class(assign, residual=True)
+    B_cls = make_model_class(assign, residual=True, residual_bits=args.b_bits)
+    b_ckpt = pathlib.Path(args.b_ckpt)
 
     specs = [
         ("per_syn", zoo.SNN_synaptic_recurrent_delays,
@@ -85,12 +90,8 @@ def main():
         ("A", A_cls,
          ROOT / "study2b" / "weight" / "corepair_T100" / "exp" / "corepair_T100" / "best.pth",
          False),
-        ("B_cont", B_cls,
-         ROOT / "study2b" / "weight" / "corepair_res_T100_ste" / "corepair_res_T100_ste" / "best.pth",
-         False),
-        ("B_rounded", B_cls,
-         ROOT / "study2b" / "weight" / "corepair_res_T100_ste" / "corepair_res_T100_ste" / "best.pth",
-         True),
+        ("B_cont", B_cls, b_ckpt, False),
+        ("B_rounded", B_cls, b_ckpt, True),
     ]
 
     results = {}

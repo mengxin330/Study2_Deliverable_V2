@@ -27,6 +27,7 @@ def main():
     ap.add_argument("--ckpt", required=True, help="best.pth of the residual run")
     ap.add_argument("--delrec", default="/content/DelRec")
     ap.add_argument("--split", default="test", choices=("test", "valid"))
+    ap.add_argument("--residual-bits", type=int, default=2)
     args = ap.parse_args()
 
     root = pathlib.Path(args.delrec)
@@ -45,7 +46,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     seed_everything(seed=config.seed, is_cuda=torch.cuda.is_available())
 
-    cls = make_model_class(assign, residual=True)
+    cls = make_model_class(assign, residual=True, residual_bits=args.residual_bits)
     model = cls(config).to(device)
     ck = torch.load(args.ckpt, map_location="cpu", weights_only=False)
     model.load_state_dict(ck["model"])
@@ -66,7 +67,7 @@ def main():
     layer = next(m for m in model.modules()
                  if hasattr(m, "residual_logits"))
     r = layer.residual().detach().cpu().round()
-    counts = {int(v): int((r == v).sum()) for v in range(4)}
+    counts = {int(v): int((r == v).sum()) for v in range(int(layer._res_max) + 1)}
     D = layer.recurrent_delays.detach().cpu()
     eff = D[assign[:, None], assign[None, :]] + r
     print(f"\nrounded residual histogram: {counts}")
