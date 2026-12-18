@@ -110,3 +110,32 @@ class CorePairRecdel(synaptic_recdel):
         if self.store_v_seq:
             self.v_seq = torch.stack(v_seq)
         return torch.stack(y_seq)
+
+
+class CorePairResidualRecdel(CorePairRecdel):
+    """d_ij = D[core(i), core(j)] + r_ij, r_ij in 0..3 (model B).
+
+    The residual is bounded by construction: ``r = 3 * sigmoid(theta)`` so the
+    learned value never leaves [0, 3] and the 2-bit budget holds.  ``theta`` is
+    initialised to -10, i.e. r ~ 0, so the initial delay field equals model A's.
+    Setting ``round_residual = True`` switches the forward to the integer values
+    the hardware would store, which is what the reported accuracy must use.
+    """
+
+    round_residual = False
+    RESIDUAL_LOGIT_INIT = -10.0
+
+    def __init__(self, config, neurons, neuron_module=None, assign=None):
+        super().__init__(config, neurons, neuron_module, assign)
+        self.residual_logits = torch.nn.Parameter(
+            torch.full((neurons, neurons), self.RESIDUAL_LOGIT_INIT))
+
+    def residual(self):
+        r = 3.0 * torch.sigmoid(self.residual_logits)
+        if self.round_residual:
+            r = r.round()
+        return r
+
+    def effective_delays(self):
+        return super().effective_delays() + self.residual()
+
