@@ -1,13 +1,13 @@
-"""Evaluate a model B checkpoint with the 2-bit residuals rounded to integers.
+"""Evaluate a model B checkpoint with the 2-bit residuals integer.
 
-Training keeps the residual continuous (r = 3*sigmoid(theta)), the way DelRec keeps
-its delays continuous while sigma anneals.  The hardware stores 2-bit integers, so
-the accuracy that gets reported is measured with r rounded to {0,1,2,3}, sigma = 0
-— the same conditions as the final test of experiments/train.py.
+The residual is a plain parameter clipped to [0, 3] and rounded in the forward
+pass (STE during training), so the model already computes with the integer
+values the hardware stores.  The final test follows experiments/train.py for SHD:
+the sigma of the last annealing step is kept (sigma_zero_at_test = False).
 
-Usage (from /content/DelRec):
+Usage:
     python .../study2b/eval_rounded.py --assign <npz> \
-        --ckpt .../corepair_res_T100/best.pth
+        --ckpt .../corepair_res_T100/best.pth --delrec /content/DelRec
 """
 import argparse
 import importlib
@@ -51,11 +51,11 @@ def main():
     model.load_state_dict(ck["model"])
     model.eval()
 
-    # final-test conditions of experiments/train.py: sigma 0, P_spread off
-    for m in model.modules():
-        if isinstance(m, axonal_recdel):
-            m.sigma = 0.0
-            m.use_sig_p = False
+    # SHD keeps the training-time sigma: replay the anneal and stop at epoch-1
+    for e in range(config.epochs):
+        for m in model.modules():
+            if isinstance(m, axonal_recdel):
+                m.update_sigma(e)
     model.round_residuals(True)
 
     train_loader, valid_loader, test_loader = load_dataset(config)
@@ -65,7 +65,7 @@ def main():
     # diagnostics: the stored 2-bit residual and the effective delay field
     layer = next(m for m in model.modules()
                  if hasattr(m, "residual_logits"))
-    r = (3.0 * torch.sigmoid(layer.residual_logits.detach())).round().cpu()
+    r = layer.residual().detach().cpu().round()
     counts = {int(v): int((r == v).sum()) for v in range(4)}
     D = layer.recurrent_delays.detach().cpu()
     eff = D[assign[:, None], assign[None, :]] + r

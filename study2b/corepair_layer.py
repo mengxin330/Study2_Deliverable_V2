@@ -113,31 +113,33 @@ class CorePairRecdel(synaptic_recdel):
 
 
 class CorePairResidualRecdel(CorePairRecdel):
-    """d_ij = D[core(i), core(j)] + r_ij, r_ij in 0..3 (model B).
+    """d_ij = D[core(i), core(j)] + r_ij, r_ij in {0,1,2,3} (model B).
 
-    The residual is bounded by construction: ``r = 3 * sigmoid(theta)`` so the
-    learned value never leaves [0, 3] and the 2-bit budget holds.  ``theta`` is
-    initialised to -2 (r = 0.363), which keeps the sigmoid out of its saturated
-    region while still rounding to 0 -- the initial delay field equals model A's.
-    (At -10 the gradient was ~2400x smaller and the residual did not learn: after
-    10 epochs only 42 of 65,536 residuals were non-zero.)
-    Setting ``round_residual = True`` switches the forward to the integer values
-    the hardware would store, which is what the reported accuracy must use.
+    ``r`` is a plain parameter clipped to [0, 3] and rounded in the forward pass,
+    with the straight-through estimator carrying the gradient
+    (``r + (round(r) - r).detach()``).  It starts at exactly 0, so with the same
+    seed the initial delay field equals model A's.
+
+    Earlier versions parameterised r = 3*sigmoid(theta): at theta = -10 the
+    gradient was too small to learn (42 of 65,536 residuals moved), and at
+    theta = -2 the initial r = 0.363 already changed the delay field (the run
+    reached 87.62 %); in both cases the optimiser pushed 28 % of the residuals to
+    the upper bound.  Clipping + STE avoids both.
     """
 
+    #: False -> STE forward (round in value, straight-through gradient);
+    #: True -> plain round, used for the final evaluation
     round_residual = False
-    RESIDUAL_LOGIT_INIT = -2.0
 
     def __init__(self, config, neurons, neuron_module=None, assign=None):
         super().__init__(config, neurons, neuron_module, assign)
-        self.residual_logits = torch.nn.Parameter(
-            torch.full((neurons, neurons), self.RESIDUAL_LOGIT_INIT))
+        self.residual_logits = torch.nn.Parameter(torch.zeros(neurons, neurons))
 
     def residual(self):
-        r = 3.0 * torch.sigmoid(self.residual_logits)
+        r = self.residual_logits.clamp(0.0, 3.0)
         if self.round_residual:
-            r = r.round()
-        return r
+            return r.round()
+        return r + (r.round() - r).detach()
 
     def effective_delays(self):
         return super().effective_delays() + self.residual()
