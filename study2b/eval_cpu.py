@@ -86,10 +86,10 @@ def main():
          ROOT / "study2b" / "weight" / "corepair_T100" / "exp" / "corepair_T100" / "best.pth",
          False),
         ("B_cont", B_cls,
-         ROOT / "study2b" / "weight" / "corepair_res_T100_m2" / "corepair_res_T100_m2" / "best.pth",
+         ROOT / "study2b" / "weight" / "corepair_res_T100_ste" / "corepair_res_T100_ste" / "best.pth",
          False),
         ("B_rounded", B_cls,
-         ROOT / "study2b" / "weight" / "corepair_res_T100_m2" / "corepair_res_T100_m2" / "best.pth",
+         ROOT / "study2b" / "weight" / "corepair_res_T100_ste" / "corepair_res_T100_ste" / "best.pth",
          True),
     ]
 
