@@ -1,12 +1,17 @@
 """Evaluate per_syn_T100_good, model A and model B on the local CPU.
 
-All three on the same device, same config (configs/perf_SHD), same test set and
+All models on the same device, same config (configs/perf_SHD), same test set and
 the same sigma protocol as experiments/train.py: SHD has sigma_zero_at_test =
 False, so sigma stays at the value after the last update_sigma call,
 sigma_init * sigma_decay ** (100/epochs * (epochs-1)) ~ 0.1006.
 
+The per-synapse baseline is Study 1's checkpoints/delay_T100/best.pth (byte-
+identical to Study 2's per_syn_T100_good); the placement and the trained weights
+are in this repository (placements/, study2b/weight/).
+
 Usage (from anywhere):
-    python study2b/eval_cpu.py --delrec D:/DelRec
+    python study2b/eval_cpu.py --delrec D:/DelRec --placement mix90
+    python study2b/eval_cpu.py --delrec D:/DelRec --placement double100
 """
 import argparse
 import importlib
@@ -20,7 +25,8 @@ import torch
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path[:0] = [str(ROOT), str(ROOT.parent)]
+sys.path[:0] = [str(ROOT), str(ROOT.parent), str(HERE)]
+from study2b import placements as P          # noqa: E402
 
 
 def _inprocess_dataloader():
@@ -50,11 +56,11 @@ def _sigma_replay(model, n_epochs):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--delrec", default=r"D:\DelRec")
-    ap.add_argument("--out", default=str(ROOT / "results" / "eval_cpu_three_models.json"))
-    ap.add_argument("--b-bits", type=int, default=2)
-    ap.add_argument("--b-ckpt",
-                    default=str(ROOT / "study2b" / "weight" / "corepair_res_T100_ste"
-                                / "corepair_res_T100_ste" / "best.pth"))
+    ap.add_argument("--placement", choices=["double100", "mix90"], default="mix90")
+    ap.add_argument("--study1", default=None,
+                    help="Study1_Deliverable_v2 directory (default: sibling directory)")
+    ap.add_argument("--out", default=None,
+                    help="output json (default: results/eval_cpu_<placement>.json)")
     args = ap.parse_args()
 
     root = pathlib.Path(args.delrec)
@@ -76,22 +82,18 @@ def main():
     seed_everything(seed=config.seed, is_cuda=False)
     _, _, test_loader = load_dataset(config)
 
-    study2 = ROOT.parent / "Study2_Deliverable"
-    assign = torch.tensor(
-        np.load(study2 / "results" / "placement_k3_double100pct_cap16_retrained.npz")["assign"],
-        dtype=torch.long)
-    A_cls = make_model_class(assign, residual=False)
-    B_cls = make_model_class(assign, residual=True, residual_bits=args.b_bits)
-    b_ckpt = pathlib.Path(args.b_ckpt)
+    assign = torch.tensor(np.load(P.PLACEMENTS[args.placement])["assign"],
+                          dtype=torch.long)
+    W = P.WEIGHTS[args.placement]
 
     specs = [
         ("per_syn", zoo.SNN_synaptic_recurrent_delays,
-         study2 / "结果" / "per_syn_T100_good" / "best.pth", False),
-        ("A", A_cls,
-         ROOT / "study2b" / "weight" / "corepair_T100" / "exp" / "corepair_T100" / "best.pth",
-         False),
-        ("B_cont", B_cls, b_ckpt, False),
-        ("B_rounded", B_cls, b_ckpt, True),
+         P.baseline_ckpt(args.study1), None),
+        ("A", make_model_class(assign, residual=False), W["A_corepair"], None),
+        ("B_2bit", make_model_class(assign, residual=True, residual_bits=2),
+         W["B_2bit"], True),
+        ("B_3bit", make_model_class(assign, residual=True, residual_bits=3),
+         W["B_3bit"], True),
     ]
 
     results = {}
@@ -110,13 +112,18 @@ def main():
         acc, loss = trainer.test(test_loader, model, int(ck.get("epoch", 0)),
                                  device, config)
         results[name] = {"acc": float(acc), "loss": float(loss), "sigma": sig,
-                         "epoch": int(ck.get("epoch", 0))}
+                         "epoch": int(ck.get("epoch", 0)), "ckpt": str(ckpt_path)}
         print(f"\n{name:<10} acc {float(acc):.4f}  loss {float(loss):.6f}  "
               f"sigma {sig:.6f}  epoch {ck.get('epoch')}")
 
-    out = pathlib.Path(args.out)
+    base = results["per_syn"]["acc"]
+    for k, v in results.items():
+        v["delta_pt"] = v["acc"] - base
+
+    out = pathlib.Path(args.out) if args.out else (
+        ROOT / "results" / f"eval_cpu_{args.placement}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(results, indent=2))
+    out.write_text(json.dumps(results, indent=2), encoding="utf-8")
     print("wrote", out)
 
 

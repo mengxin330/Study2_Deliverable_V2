@@ -1,0 +1,34 @@
+{
+  "per_syn": {
+    "acc": 90.42397660818715,
+    "loss": 0.2863018574165548,
+    "sigma": 0.09888364709658956,
+    "epoch": 8,
+    "ckpt": "C:\\Users\\yangz\\Desktop\\deepseek\u5de5\u4f4d\\Study1_Deliverable_v2\\checkpoints\\delay_T100\\best.pth",
+    "delta_pt": 0.0
+  },
+  "A": {
+    "acc": 88.5526315789474,
+    "loss": 0.35213993287547246,
+    "sigma": 0.09888364709658956,
+    "epoch": 8,
+    "ckpt": "C:\\Users\\yangz\\Desktop\\deepseek\u5de5\u4f4d\\Study2_Deliverable_V2\\study2b\\weight\\corepair_T100\\exp\\corepair_T100\\best.pth",
+    "delta_pt": -1.8713450292397482
+  },
+  "B_2bit": {
+    "acc": 89.2105263157895,
+    "loss": 0.3390578511942039,
+    "sigma": 0.09888364709658956,
+    "epoch": 9,
+    "ckpt": "C:\\Users\\yangz\\Desktop\\deepseek\u5de5\u4f4d\\Study2_Deliverable_V2\\study2b\\weight\\corepair_res_T100_ste\\corepair_res_T100_ste\\best.pth",
+    "delta_pt": -1.2134502923976527
+  },
+  "B_3bit": {
+    "acc": 90.35087719298245,
+    "loss": 0.3185100298907951,
+    "sigma": 0.09888364709658956,
+    "epoch": 9,
+    "ckpt": "C:\\Users\\yangz\\Desktop\\deepseek\u5de5\u4f4d\\Study2_Deliverable_V2\\study2b\\weight\\corepair_res3bit_T100\\corepair_res3bit_T100\\best.pth",
+    "delta_pt": -0.07309941520469465
+  }
+}

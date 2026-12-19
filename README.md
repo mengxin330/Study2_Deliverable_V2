@@ -1,56 +1,337 @@
 # Study 2B — Delay from the placement
 
-The delay of connection (i, j) is a function of where its two neurons sit on the
-mesh: `d_ij = D[core(i), core(j)]`. A 64x64 core-pair table replaces the 256x256
-per-synapse table, so the delay storage falls from 393,216 bit to **24,576 bit**
-(6 bit per entry, 93.75 % less) — and no router holds a packet.
+**[English](README.md) | [中文](README.zh.md)**
 
-The per-synapse baseline is `per_syn_T100_good` from
-[Study2_Deliverable](https://github.com/mengxin330/Study2_Deliverable), test
-accuracy **90.4240 %**; the threshold agreed before training was a maximum loss of
-**1.0 point**.
+The delay of a connection (i, j) is a function of where its two neurons sit on the
+mesh: `d_ij = D[core(i), core(j)]`. A 64×64 core-pair table replaces the 256×256
+per-synapse table (393,216 bit), and no router holds a packet. **The question is
+the accuracy cost of each model.**
 
-## Model A (no residual)
+## Setup
 
-```
-study2b/corepair_layer.py    CorePairRecdel — parameter is the 64x64 D, expanded
-                             through the placement at forward time
-study2b/corepair_model.py    SNN_corepair — same layer stack as Study 1
-study2b/train_s2b.py         registers SNN_corepair and runs experiments/train.py
-study2b/weight/corepair_T100 training result: best.pth, last.pth, final_delays.npz,
-                             final_test.json, config.json, train/val csv
-```
+**Placement (Step 1).** The placement is fixed. "The best placement from Study 2"
+is taken from the updated Study 2 (its `sample_single` acceptance variant, loss
+≤ 1.0 pt): the **single-layer 90 %** placement,
+`placement_k3_mix90pct_cap16_retrained` (6,687 absorbed entries, 54 cores). The
+earlier choice, `placement_k3_double100pct_cap16_retrained` (9,414 absorbed
+entries, 51 cores), was trained too, because it was the study's earlier "best".
+Both sets of results are reported below. The placement files are shipped in this
+repository under `placements/`
+(`placement_k3_double100pct_cap16_retrained.npz`,
+`placement_k3_mix90pct_cap16_retrained.npz`).
 
-Placement: `placement_k3_double100pct_cap16_retrained.npz` (Study 2, double
-100 %; 256 neurons on 62 of the 64 cores), in the `results/` directory of the
-Study 2 repository. Training settings are those of Study 1: T = 100, 10 epochs,
-seed 1111, batch 40, pure-torch v2 kernels.
+**Models (Steps 2 and 4).**
 
-### Result
+| model | delay | delay parameters |
+|---|---|---|
+| A | `d_ij = D[core(i), core(j)]` | D: 64×64 = 4,096 |
+| B | `d_ij = D[core(i), core(j)] + r_ij`, `r_ij` in 0..3 (2-bit) | D + residual: 4,096 + 65,536 = 69,632 |
 
-| | per-synapse | core-pair (A) | change |
+A 3-bit residual variant (0..7) is reported as well. Total trainable parameters:
+A 177,684; B 243,220. In all models the delay is applied at the target core from
+the source address in the packet; the spike window stays; no router holds a
+packet.
+
+**Training (Step 3).** Same settings as `per_syn_T100_good`: T = 100, 10 epochs,
+seed 1111, batch 40, pure-torch v2 kernels, sigma annealing as in Study 1. The
+residual logits start at 0 (so B starts as A) and use clip + straight-through
+rounding.
+
+**Threshold (Step 5, set before training).** A model is accepted if its test
+accuracy is within **1.0 point** of the per-synapse baseline `per_syn_T100_good`
+on CPU, **90.4240 %**: i.e. at least **89.4240 %**.
+
+**Baseline.** The per-synapse model is Study 1's T=100 delay checkpoint
+(`checkpoints/delay_T100/best.pth` in `Study1_Deliverable_v2`; byte-identical to
+Study 2's `per_syn_T100_good`), CPU, same protocol: **90.4240 %**, delay table
+**393,216 bit**. Its healthy hidden-spike export is Study 1's
+`checkpoints/spikes/spikes_delay_T100.npz`.
+
+## Storage (Step 6)
+
+| model | delay storage (bit) | vs per-synapse |
+|---|---|---|
+| per-synapse | 393,216 | — |
+| A | **24,576** (64×64×6) | −93.75 % |
+| B 2-bit | **155,648** (24,576 + 65,536×2) | −60.4 % |
+| B 3-bit | **221,184** (24,576 + 65,536×3) | −43.8 % |
+
+## Accuracy (Step 6)
+
+CPU, same test set (2,264 samples), same sigma protocol as the baseline.
+Δ is against the per-synapse baseline 90.4240 %.
+
+**double 100 % placement** (`placement_k3_double100pct_cap16_retrained`)
+
+| model | test accuracy | Δ (pt) | within 1.0 pt |
 |---|---|---|---|
-| test accuracy | 90.4240 % | **88.6550 %** | **−1.769 pt** |
-| best validation | 94.98 % | 94.2506 % (epoch 8) | −0.7 pt |
-| delay parameters | 65,536 | **4,096** | −93.75 % |
-| delay table storage | 393,216 bit | **24,576 bit** | −93.75 % |
+| per-synapse | 90.4240 % | — | — |
+| A | 88.5526 % | −1.8714 | ✗ |
+| B 2-bit | 89.2105 % | −1.2135 | ✗ |
+| B 3-bit | 90.3509 % | −0.0731 | ✅ |
 
-**The accuracy drop exceeds the 1.0-point threshold**, so the plain core-pair
-table does not keep accuracy. The 2-bit residual variant
-(`d_ij = D[core(i), core(j)] + r_ij`, `r_ij` in 0..3, 24,576 + 131,072 =
-155,648 bit) is the next step.
+**single-layer 90 % placement** (`placement_k3_mix90pct_cap16_retrained`)
 
-## Running
+| model | test accuracy | Δ (pt) | within 1.0 pt |
+|---|---|---|---|
+| per-synapse | 90.4240 % | — | — |
+| A | 89.0205 % | −1.4035 | ✗ |
+| B 2-bit | 89.5322 % | −0.8918 | ✅ |
+| B 3-bit | 89.0497 % | −1.3743 | ✗ |
 
-From a checkout of DelRec (`https://github.com/alexmaxad/DelRec`, commit
-`dfce099`) with the Study 1 `training_bundle.zip` files in place:
+The 2-bit/3-bit ranking flips between the two placements (double 100 %: 3-bit
+passes; single-layer 90 %: 2-bit passes). Both runs use one seed; the 0.45 pt
+difference between them is 11 test samples.
+
+## Delay energy (Step 6)
+
+Per inference, µJ. Same unit prices as Study 1: E_ACC = 10 pJ per SRAM access,
+P_LEAK = 11.9 nW/bit, F = 2 GHz, T = 100.
+
+**Lookup accounting (this is where 2B differs from Study 1).** The per-synapse
+table (256×256) is per-connection: every recurrent connection reads its own delay →
+`rec_ops` lookups. The core-pair table D is shared by every connection between
+the same two cores: the target core receives one packet (a bitmap from the source
+core) per step and needs `D[c_src, c_self]` once → **one D lookup per merged
+packet**. The residual stays per-connection → `rec_ops` lookups.
+
+| | per-synapse | A | B 2-bit | B 3-bit |
+|---|---|---|---|---|
+| lookups that read a delay table | rec_ops | 1 per merged packet | 1 per packet (D) + rec_ops (residual) | same as B 2-bit |
+| window_read µJ (double 100 %) | 12.026 | 12.074 | 11.619 | 11.682 |
+| table_read µJ (double 100 %) | 12.026 | **1.280** | **12.908** | **12.955** |
+| delay leak µJ | 0.1412 | 0.0089 | 0.0553 | 0.0787 |
+| window_read µJ (single 90 %) | 12.026 | 11.850 | 12.007 | 11.641 |
+| table_read µJ (single 90 %) | 12.026 | **1.433** | **13.461** | **13.050** |
+| delay leak µJ | 0.1412 | 0.0089 | 0.0559 | 0.0789 |
+
+**Full energy.** Total = synaptic + neuron + state + window_read + table_read +
+leak_sram + comm, with weights resident and the delay table in SRAM — the same
+`tot_w_res_d_sram` accounting as Study 1. Weight leakage is reported separately
+(not in the total); if the weights were also in SRAM, add `weight_read = SOP ×
+10 pJ`.
+
+**double 100 % placement (µJ per inference)**
+
+| model | synaptic | neuron | state | window | table | leak | comm (merged) | **total (merged)** | Δ vs per-syn | comm (unmerged) | **total (unmerged)** | Δ vs per-syn |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| per-synapse | 3.431 | 0.236 | 1.024 | 12.026 | 12.026 | 0.153 | 2.430 | **31.325** | — | 4.534 | **33.430** | — |
+| A | 3.467 | 0.236 | 1.024 | 12.074 | 1.280 | 0.021 | 2.449 | **20.550** | **−10.775 (−34.4 %)** | 4.559 | **22.660** | **−10.770 (−32.2 %)** |
+| B 2-bit | 3.392 | 0.236 | 1.024 | 11.619 | 12.908 | 0.067 | 2.469 | **31.716** | +0.391 (+1.2 %) | 4.394 | **33.641** | +0.211 (+0.6 %) |
+| B 3-bit | 3.397 | 0.236 | 1.024 | 11.682 | 12.955 | 0.090 | 2.443 | **31.827** | +0.501 (+1.6 %) | 4.416 | **33.799** | +0.369 (+1.1 %) |
+
+**single-layer 90 % placement (µJ per inference)**
+
+| model | synaptic | neuron | state | window | table | leak | comm (merged) | **total (merged)** | Δ vs per-syn | comm (unmerged) | **total (unmerged)** | Δ vs per-syn |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| per-synapse | 3.431 | 0.236 | 1.024 | 12.026 | 12.026 | 0.153 | 2.662 | **31.557** | — | 4.784 | **33.679** | — |
+| A | 3.455 | 0.236 | 1.024 | 11.850 | 1.433 | 0.020 | 2.727 | **20.745** | **−10.813 (−34.3 %)** | 4.716 | **22.734** | **−10.946 (−32.5 %)** |
+| B 2-bit | 3.432 | 0.236 | 1.024 | 12.007 | 13.461 | 0.067 | 2.767 | **32.994** | +1.437 (+4.6 %) | 4.775 | **35.002** | +1.323 (+3.9 %) |
+| B 3-bit | 3.406 | 0.236 | 1.024 | 11.641 | 13.050 | 0.090 | 2.683 | **32.130** | +0.573 (+1.8 %) | 4.637 | **34.084** | +0.405 (+1.2 %) |
+
+In both tables only the comm term changes between the merged and the unmerged
+column; Δ vs per-syn is the model's total minus the per-synapse total under the
+same comm convention. Weight leakage is reported separately (not in the total):
+1.995 / 2.016 / 1.973 / 1.976 µJ (double 100 %) and 1.995 / 2.009 / 1.996 / 1.981
+µJ (single 90 %) for per-synapse / A / B 2-bit / B 3-bit. If the weights are also
+in SRAM, add `weight_read = SOP × 10 pJ` to the total: 69.448 / 59.071 / 69.409 /
+69.570 µJ (double 100 %) and 69.680 / 59.136 / 71.127 / 69.980 µJ (single 90 %),
+merged column.
+
+Other per-inference numbers (double 100 % / single 90 %): rec_ops 1,202,608 (both);
+t_inf 30.18 µs (per-synapse); A 30.49 / 30.39; B 2-bit 29.85 / 30.19; B 3-bit
+29.89 / 29.97 µs; window slots L = 64 / 64 (per-synapse), 62 / 59 (A), 63 / 60
+(B 2-bit), 64 / 63 (B 3-bit).
+
+## Communication energy (merged packet — 2B only)
+
+**The 2B merged packet is different from Study 1 and Study 2.** Those use one
+packet per (spike, target core). 2B merges all spikes of one source core in one
+time step into a single bitmap packet: one packet per (step, source core, target
+core). The numbers below use that 2B rule; the unmerged column (one packet per
+spike per target core) is given for reference.
+
+**Using the merged packet does not change the conclusions of Study 1 or Study 2.**
+Those two studies keep their own accounting and their numbers are not changed.
+The merged rule only lowers the communication term (a ~10 % share of the total
+energy in Study 1), so the time-state share in criterion (a) can only rise and
+criterion (a) stays satisfied in all six placements; and Study 2's negative
+result — router holds save no storage, and the net energy is −0.282 µJ, below the
+uncertainty of the energy model — does not rest on the packet count. So the
+merged-packet convention is reported here for Study 2B only.
+
+comm = hops × 3.5 pJ (Davies et al. 2018 per-tile-hop). µJ per inference:
+
+| | double 100 % merged | double 100 % unmerged | single 90 % merged | single 90 % unmerged |
+|---|---|---|---|---|
+| per-synapse | 2.430 | 4.534 | 2.662 | 4.784 |
+| A | 2.449 | 4.559 | 2.727 | 4.716 |
+| B 2-bit | 2.469 | 4.394 | 2.767 | 4.775 |
+| B 3-bit | 2.443 | 4.416 | 2.683 | 4.637 |
+
+(double 100 %: 50 target cores; single 90 %: 53 target cores. I.e. the merged
+packet reduces packets by 45.8 % / 43.7 % and hops by 46.4 % / 44.4 % for
+per-synapse.)
+
+## Other checks
+
+**Buffer peak (cycle-level).** `net_iq/iq_sim` (5 ports × 16 VC × 8 flit = 640
+flit per router, iSLIP, credit), busiest 5 (sample, step) instances of the whole
+test set, for R1 (one packet per spike per target core) and R2 (the merged
+packet). Maximum per-router occupancy in flits:
+
+| | double 100 % | single 90 % |
+|---|---|---|
+| per-synapse | 62 (9.7 %) | 60 (9.4 %) |
+| A | 71 (11.1 %) | 66 (10.3 %) |
+| B 2-bit | 67 (10.5 %) | 66 (10.3 %) |
+| B 3-bit | 75 (11.7 %) | 64 (10.0 %) |
+
+**Jitter.** 2B has no hold packets, so the step-level hold-slot simulation has
+peak occupancy 0 and zero waiting: no delay jitter. Only the transit time matters
+(cycle-level, far below one time step).
+
+## Conclusions
+
+- **Storage** matches the estimate: A 24,576 bit (−93.75 %), B 2-bit 155,648 bit
+  (−60.4 %), B 3-bit 221,184 bit (−43.8 %).
+- **Accuracy cost**, with the 1.0-point threshold set before training
+  (≥ 89.4240 %): on double 100 %, only **B 3-bit** passes (−0.0731 pt); on
+  single-layer 90 %, only **B 2-bit** passes (−0.8918 pt). A never passes.
+- The plain core-pair table (A) costs 1.87 / 1.40 points. The residual brings the
+  cost down to about −0.07 / −0.89 points, but with a single seed the 2-bit and
+  3-bit variants trade places between placements.
+- **Energy** (weights resident, delay table in SRAM, per inference): A is about
+  10.8 µJ cheaper than per-synapse (20.55 vs 31.33 on double 100 %), because the
+  D lookup is one per packet instead of one per connection. B is as expensive as
+  per-synapse (31.72–32.99 µJ): the per-connection residual lookup costs the same
+  10 pJ per connection as the original table read.
+- **Communication** uses the 2B merged packet (lower than Study 1 / Study 2's per
+  spike per target core accounting).
+
+## Files
+
+```
+study2b/corepair_layer.py      CorePairRecdel / CorePairResidualRecdel
+study2b/corepair_model.py      make_model_class (SNN_corepair / _res / _res3bit)
+study2b/placements.py          paths: placements, weights, Study 1 baseline
+study2b/train_s2b.py           training entry (registers the class, runs experiments/train.py)
+study2b/eval_cpu.py            CPU accuracy (--placement double100|mix90)
+study2b/measure_energy.py      delay energy (--placement)
+study2b/measure_comm.py        merged-packet communication (--placement)
+study2b/total_energy.py        full energy components and totals
+study2b/buffer_peak.py         cycle-level buffer peak (--placement)
+study2b/sim_jitter.py          step-level jitter check
+study2b/net/, study2b/net_iq/, study2b/sim_hold_steps_v3.py
+                               self-contained copies of the two simulators
+                               (topology, IQ router, step-level hold sim)
+
+placements/placement_k3_double100pct_cap16_retrained.npz
+placements/placement_k3_mix90pct_cap16_retrained.npz
+
+results/eval_cpu_double100.json
+results/eval_cpu_mix90.json
+results/study2b_energy_double100.json
+results/study2b_energy_mix90.json
+results/study2b_comm_double100.json
+results/study2b_comm_mix90.json
+results/study2b_total_energy.json
+results/study2b_buffer_peak_double100.json
+results/study2b_buffer_peak_mix90.json
+results/sim_corepair_jitter.json
+
+study2b/weight/   (double 100 %: corepair_T100, corepair_res_T100_ste,
+                   corepair_res3bit_T100; single 90 %: mix90_results_modelA,
+                   mix90_results_2bits, mix90_results_3bits)
+spikes/           spikes_{A_corepair,B_2bit,B_3bit}_T100.npz        (double 100 %)
+                  spikes_{A_corepair,B_2bit,B_3bit}_mix90_T100.npz  (single 90 %)
+```
+
+## Reproducing (Study 1 + this repository only)
+
+Everything needed is in this repository (`placements/`, `study2b/weight/`,
+`spikes/`) or in the Study 1 deliverable (`training_bundle.zip`,
+`checkpoints/delay_T100/best.pth`, `checkpoints/spikes/spikes_delay_T100.npz`).
+**No Study 2 checkout is needed.** Paths below assume the Colab layout:
+`/content/DelRec`, `/content/Study1_Deliverable_v2`,
+`/content/Study2_Deliverable_V2`.
+
+### 1. Environment (same as Study 1)
+
+Colab, Python 3.12 runtime:
 
 ```bash
-python .../study2b/train_s2b.py \
-  --assign .../Study2_Deliverable/results/placement_k3_double100pct_cap16_retrained.npz \
-  --out /content/work/exp/corepair_T100 \
-  --delrec /content/DelRec
+git clone https://github.com/alexmaxad/DelRec.git /content/DelRec
+cd /content/DelRec && pip install -r requirements.txt   # numpy 1.26.4, torch 2.5.1, spikingjelly d4fee3a
+# runtime -> Restart session (numpy ABI)
+mkdir -p Datasets/SHD && cd Datasets/SHD
+wget -q https://zenkelab.org/datasets/shd_train.h5.zip
+wget -q https://zenkelab.org/datasets/shd_test.h5.zip
+unzip -oq shd_train.h5.zip && unzip -oq shd_test.h5.zip
 ```
 
-`--dry` builds the model, runs one forward/backward step, and prints the delay
-gradient norm without training.
+Study 1's `training_bundle.zip` (the final DelRec files, no patching):
+
+```bash
+git clone https://github.com/mengxin330/Study1_Deliverable_V2.git /content/Study1_Deliverable_v2
+unzip -q /content/Study1_Deliverable_v2/training_bundle.zip -d /content/bundle
+cp /content/bundle/delrec/config_T100.py  /content/DelRec/configs/perf_SHD.py
+cp /content/bundle/delrec/loaders_T100.py /content/DelRec/src/delrec/datasets/loaders.py
+cp /content/bundle/delrec/utils.py        /content/DelRec/src/delrec/utils.py
+cp /content/bundle/delrec/networks_shd.py /content/DelRec/src/delrec/networks_shd.py
+```
+
+This repository:
+
+```bash
+git clone https://github.com/mengxin330/Study2_Deliverable_V2.git /content/Study2_Deliverable_V2
+```
+
+### 2. Train (Steps 1–4; three models × two placements)
+
+Run from `/content/DelRec`. `--seeds 1111 --epochs 10` are the defaults and match
+`per_syn_T100_good`.
+
+```bash
+cd /content/DelRec
+V2=/content/Study2_Deliverable_V2
+A=$V2/placements/placement_k3_mix90pct_cap16_retrained.npz
+python -u $V2/study2b/train_s2b.py --assign $A --out /content/work/exp/corepair_mix90_T100
+python -u $V2/study2b/train_s2b.py --assign $A --residual --residual-bits 2 --out /content/work/exp/corepair_res_mix90_T100
+python -u $V2/study2b/train_s2b.py --assign $A --residual --residual-bits 3 --out /content/work/exp/corepair_res3bit_mix90_T100
+```
+
+For the double 100 % placement use
+`--assign $V2/placements/placement_k3_double100pct_cap16_retrained.npz` and the
+run names `corepair_T100`, `corepair_res_T100_ste`, `corepair_res3bit_T100`.
+
+The evaluation scripts read the checkpoints listed in `study2b/placements.py`
+(`study2b/weight/...`); copy each run's `best.pth` to the matching path (the
+committed weights are those runs).
+
+### 3. Evaluate and measure
+
+```bash
+cd /content/Study2_Deliverable_V2
+for P in double100 mix90; do
+  python study2b/eval_cpu.py      --delrec /content/DelRec --placement $P
+  python study2b/measure_energy.py --delrec /content/DelRec --placement $P
+  python study2b/measure_comm.py   --delrec /content/DelRec --placement $P
+  python study2b/buffer_peak.py    --delrec /content/DelRec --placement $P
+done
+python study2b/total_energy.py
+```
+
+The outputs are the `results/*_<placement>.json` and
+`results/study2b_total_energy.json` files listed above. The per-synapse baseline
+is Study 1's `checkpoints/delay_T100/best.pth`; its spike export is Study 1's
+`checkpoints/spikes/spikes_delay_T100.npz` (use `--study1` if the Study 1
+directory is not the sibling of this repository). The optional step-level jitter
+check has no hold packets by construction:
+
+```bash
+python study2b/sim_jitter.py 20 double100    # -> results/sim_corepair_jitter.json
+```
+
+`train_s2b.py --dry` builds the model, runs one forward/backward step, and
+prints the delay gradient norm without training.

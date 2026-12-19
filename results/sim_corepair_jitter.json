@@ -1,0 +1,22 @@
+{
+  "one_pkt_per_spike": {
+    "n_groups": 12800,
+    "n_instances": 4735700,
+    "imm_waits": 0,
+    "never_delivered": 0,
+    "per_router_peak_max": 0,
+    "delta_zero_fraction": 1.0,
+    "delta_max": 0.0,
+    "delta_p99": 0.0
+  },
+  "map_merged": {
+    "n_groups": 2550,
+    "n_instances": 2544350,
+    "imm_waits": 0,
+    "never_delivered": 0,
+    "per_router_peak_max": 0,
+    "delta_zero_fraction": 1.0,
+    "delta_max": 0.0,
+    "delta_p99": 0.0
+  }
+}

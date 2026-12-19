@@ -1,0 +1,8 @@
+{
+  "acc": 89.02046783625732,
+  "loss": 0.34247547600560274,
+  "best_val": 94.21518489378445,
+  "best_epoch": 8,
+  "model": "SNN_corepair_res3bit",
+  "seed": 1111
+}

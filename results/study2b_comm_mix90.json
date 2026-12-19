@@ -1,0 +1,42 @@
+{
+  "per_syn": {
+    "n_spikes": 10635564,
+    "groups": 5987077,
+    "packets_merged": 317315081,
+    "hops_merged": 1721842098,
+    "comm_merged_uJ": 6026.447343,
+    "packets_unmerged": 563684892,
+    "hops_unmerged": 3094280274,
+    "comm_unmerged_uJ": 10829.980959
+  },
+  "A_corepair": {
+    "n_spikes": 10479745,
+    "groups": 6120803,
+    "packets_merged": 324402559,
+    "hops_merged": 1764155648,
+    "comm_merged_uJ": 6174.544768,
+    "packets_unmerged": 555426485,
+    "hops_unmerged": 3050486978,
+    "comm_unmerged_uJ": 10676.704423
+  },
+  "B_2bit": {
+    "n_spikes": 10618634,
+    "groups": 6213292,
+    "packets_merged": 329304476,
+    "hops_merged": 1790056412,
+    "comm_merged_uJ": 6265.197442,
+    "packets_unmerged": 562787602,
+    "hops_unmerged": 3088768304,
+    "comm_unmerged_uJ": 10810.689064
+  },
+  "B_3bit": {
+    "n_spikes": 10294874,
+    "groups": 6020034,
+    "packets_merged": 319061802,
+    "hops_merged": 1735447098,
+    "comm_merged_uJ": 6074.064843,
+    "packets_unmerged": 545628322,
+    "hops_unmerged": 2999545394,
+    "comm_unmerged_uJ": 10498.408879
+  }
+}
