@@ -120,10 +120,14 @@ single 90 %, 5.02 on double 100 %):
 |---|---|---|---|---|
 | window_read µJ (double 100 %) | 2.396 | 2.405 | 2.315 | 2.327 |
 | table_read µJ (double 100 %) | 2.678 | **1.280** | **3.604** | **3.601** |
-| delay leak µJ | 0.1412 | 0.0089 | 0.0553 | 0.0787 |
+| delay-table leak µJ | 0.1412 | 0.0089 | 0.0553 | 0.0787 |
 | window_read µJ (single 90 %) | 2.537 | 2.500 | 2.533 | 2.455 |
 | table_read µJ (single 90 %) | 2.819 | **1.433** | **3.987** | **3.865** |
-| delay leak µJ | 0.1412 | 0.0089 | 0.0559 | 0.0789 |
+| delay-table leak µJ | 0.1412 | 0.0089 | 0.0559 | 0.0789 |
+
+The **delay-table leak** is the delay table only (`delay_bits × P_LEAK × t_inf`).
+The `leak` column of the full-energy tables below is the whole SRAM leakage
+(state + window + delay).
 
 **Full energy.** Total = synaptic + neuron + state + window_read + table_read +
 leak_sram + comm, with weights resident and the delay table in SRAM — the same
@@ -133,7 +137,7 @@ leak_sram + comm, with weights resident and the delay table in SRAM — the same
 
 **double 100 % placement (µJ per inference)**
 
-| model | synaptic | neuron | state | window | table | leak | comm (merged) | **total (merged)** | Δ vs per-syn | comm (unmerged) | **total (unmerged)** | Δ vs per-syn |
+| model | synaptic | neuron | state | window | table | leak (state+window+delay) | comm (merged) | **total (merged)** | Δ vs per-syn | comm (unmerged) | **total (unmerged)** | Δ vs per-syn |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | per-synapse | 3.431 | 0.236 | 1.024 | 2.396 | 2.678 | 0.153 | 2.430 | **12.347** | — | 4.534 | **14.451** | — |
 | A | 3.467 | 0.236 | 1.024 | 2.405 | 1.280 | 0.021 | 2.449 | **10.881** | **−1.466 (−11.9 %)** | 4.559 | **12.991** | **−1.460 (−10.1 %)** |
@@ -142,7 +146,7 @@ leak_sram + comm, with weights resident and the delay table in SRAM — the same
 
 **single-layer 90 % placement (µJ per inference)**
 
-| model | synaptic | neuron | state | window | table | leak | comm (merged) | **total (merged)** | Δ vs per-syn | comm (unmerged) | **total (unmerged)** | Δ vs per-syn |
+| model | synaptic | neuron | state | window | table | leak (state+window+delay) | comm (merged) | **total (merged)** | Δ vs per-syn | comm (unmerged) | **total (unmerged)** | Δ vs per-syn |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | per-synapse | 3.431 | 0.236 | 1.024 | 2.537 | 2.819 | 0.153 | 2.662 | **12.861** | — | 4.784 | **14.982** | — |
 | A | 3.455 | 0.236 | 1.024 | 2.500 | 1.433 | 0.020 | 2.727 | **11.395** | **−1.466 (−11.4 %)** | 4.716 | **13.383** | **−1.599 (−10.7 %)** |
@@ -157,6 +161,17 @@ same comm convention. Weight leakage is reported separately (not in the total):
 in SRAM, add `weight_read = SOP × 10 pJ` to the total: 50.469 / 49.402 / 50.800 /
 50.861 µJ (double 100 %) and 50.983 / 49.786 / 52.178 / 51.609 µJ (single 90 %),
 merged column.
+
+**Energy table requested by the advisor (Item 2) — single-layer 90 % placement,
+merged packets, µJ per inference:**
+
+| model | synaptic | neuron | state | window read | table read | leak (state+window+delay) | comm | **total** | vs per-synapse |
+|---|---|---|---|---|---|---|---|---|---|
+| per-synapse | 3.431 | 0.236 | 1.024 | 2.537 | 2.819 | 0.153 | 2.662 | **12.861** | — |
+| A | 3.455 | 0.236 | 1.024 | 2.500 | 1.433 | 0.020 | 2.727 | **11.395** | **−1.466 (−11.4 %)** |
+| B 2-bit | 3.432 | 0.236 | 1.024 | 2.533 | 3.987 | 0.067 | 2.767 | **14.046** | +1.185 (+9.2 %) |
+
+Weights resident; weight leakage is reported separately, as above.
 
 Other per-inference numbers (double 100 % / single 90 %): rec_ops 1,202,608 (both);
 t_inf 30.18 µs (per-synapse); A 30.49 / 30.39; B 2-bit 29.85 / 30.19; B 3-bit
