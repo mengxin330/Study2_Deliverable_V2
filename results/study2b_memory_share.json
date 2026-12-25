@@ -1,0 +1,30 @@
+{
+  "definition": "delay table bits / (weights bits + delay table bits)",
+  "weights_bits_per_param": 32,
+  "delay_bits_per_entry": 6,
+  "non_delay_params": 173588,
+  "weights_bits": 5554816,
+  "weights_source": "Study 1 section 5.3: w_bits = (params - n_delay) * 32; the non-delay parameter count is 173,588 in all four models",
+  "models": {
+    "per_syn": {
+      "delay_bits": 393216,
+      "total_memory_bits": 5948032,
+      "delay_share_pct": 6.6109
+    },
+    "A_corepair": {
+      "delay_bits": 24576,
+      "total_memory_bits": 5579392,
+      "delay_share_pct": 0.4405
+    },
+    "B_2bit": {
+      "delay_bits": 155648,
+      "total_memory_bits": 5710464,
+      "delay_share_pct": 2.7257
+    },
+    "B_3bit": {
+      "delay_bits": 221184,
+      "total_memory_bits": 5776000,
+      "delay_share_pct": 3.8290
+    }
+  }
+}

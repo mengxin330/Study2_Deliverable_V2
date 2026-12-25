@@ -37,6 +37,8 @@ seed 1111, batch 40, pure-torch v2 kernels, sigma annealing as in Study 1. The
 residual logits start at 0 (so B starts as A) and use clip + straight-through
 rounding.
 
+**Limitation.** All results in this study come from a single training seed (seed 1111).
+
 **Threshold (Step 5, set before training).** A model is accepted if its test
 accuracy is within **1.0 point** of the per-synapse baseline `per_syn_T100_good`
 on CPU, **90.4240 %**: i.e. at least **89.4240 %**.
@@ -55,6 +57,17 @@ Study 2's `per_syn_T100_good`), CPU, same protocol: **90.4240 %**, delay table
 | A | **24,576** (64×64×6) | −93.75 % |
 | B 2-bit | **155,648** (24,576 + 65,536×2) | −60.4 % |
 | B 3-bit | **221,184** (24,576 + 65,536×3) | −43.8 % |
+
+**Memory share.** The delay table as a percentage of the total model memory
+(weights plus delays). Weights are 32-bit per parameter (Study 1 §5.3): the
+non-delay parameters are 173,588 in all four models → 5,554,816 bit.
+
+| model | weights (bit) | delay table (bit) | total memory (bit) | delay share |
+|---|---|---|---|---|
+| per-synapse | 5,554,816 | 393,216 | 5,948,032 | **6.61 %** |
+| A | 5,554,816 | 24,576 | 5,579,392 | **0.44 %** |
+| B 2-bit | 5,554,816 | 155,648 | 5,710,464 | **2.73 %** |
+| B 3-bit | 5,554,816 | 221,184 | 5,776,000 | **3.83 %** |
 
 ## Accuracy (Step 6)
 
@@ -88,21 +101,28 @@ difference between them is 11 test samples.
 Per inference, µJ. Same unit prices as Study 1: E_ACC = 10 pJ per SRAM access,
 P_LEAK = 11.9 nW/bit, F = 2 GHz, T = 100.
 
-**Lookup accounting (this is where 2B differs from Study 1).** The per-synapse
-table (256×256) is per-connection: every recurrent connection reads its own delay →
-`rec_ops` lookups. The core-pair table D is shared by every connection between
-the same two cores: the target core receives one packet (a bitmap from the source
-core) per step and needs `D[c_src, c_self]` once → **one D lookup per merged
-packet**. The residual stays per-connection → `rec_ops` lookups.
+**Lookup accounting.** The delay-table reads and the spike-window reads are
+counted in 64-bit memory words: one access (10 pJ) returns one word, and the
+values needed by one (spike, target core) group are packed into words. This
+follows the advisor's Item 2 and uses the single-layer 90 % placement and the
+merged packets. In a core holding k hidden2 neurons (k = 1–16; mean 4.74 on
+single 90 %, 5.02 on double 100 %):
+
+- per-synapse delay table: k × 6 bit per (spike, target core) → ceil(6k/64)
+  words: 1 word for k ≤ 10, 2 words for the cores with k ≥ 11 → **60 words
+  per spike (single 90 %)** and **57 words per spike (double 100 %)**.
+- B residual: k × 2 bit → 1 word per (spike, target core).
+- Spike window: k × 1 bit → 1 word per (spike, target core).
+- D (A, B): one 6-bit value per merged packet → 1 word per packet (the spikes
+  of one source core in a step share D).
 
 | | per-synapse | A | B 2-bit | B 3-bit |
 |---|---|---|---|---|
-| lookups that read a delay table | rec_ops | 1 per merged packet | 1 per packet (D) + rec_ops (residual) | same as B 2-bit |
-| window_read µJ (double 100 %) | 12.026 | 12.074 | 11.619 | 11.682 |
-| table_read µJ (double 100 %) | 12.026 | **1.280** | **12.908** | **12.955** |
+| window_read µJ (double 100 %) | 2.396 | 2.405 | 2.315 | 2.327 |
+| table_read µJ (double 100 %) | 2.678 | **1.280** | **3.604** | **3.601** |
 | delay leak µJ | 0.1412 | 0.0089 | 0.0553 | 0.0787 |
-| window_read µJ (single 90 %) | 12.026 | 11.850 | 12.007 | 11.641 |
-| table_read µJ (single 90 %) | 12.026 | **1.433** | **13.461** | **13.050** |
+| window_read µJ (single 90 %) | 2.537 | 2.500 | 2.533 | 2.455 |
+| table_read µJ (single 90 %) | 2.819 | **1.433** | **3.987** | **3.865** |
 | delay leak µJ | 0.1412 | 0.0089 | 0.0559 | 0.0789 |
 
 **Full energy.** Total = synaptic + neuron + state + window_read + table_read +
@@ -115,27 +135,27 @@ leak_sram + comm, with weights resident and the delay table in SRAM — the same
 
 | model | synaptic | neuron | state | window | table | leak | comm (merged) | **total (merged)** | Δ vs per-syn | comm (unmerged) | **total (unmerged)** | Δ vs per-syn |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| per-synapse | 3.431 | 0.236 | 1.024 | 12.026 | 12.026 | 0.153 | 2.430 | **31.325** | — | 4.534 | **33.430** | — |
-| A | 3.467 | 0.236 | 1.024 | 12.074 | 1.280 | 0.021 | 2.449 | **20.550** | **−10.775 (−34.4 %)** | 4.559 | **22.660** | **−10.770 (−32.2 %)** |
-| B 2-bit | 3.392 | 0.236 | 1.024 | 11.619 | 12.908 | 0.067 | 2.469 | **31.716** | +0.391 (+1.2 %) | 4.394 | **33.641** | +0.211 (+0.6 %) |
-| B 3-bit | 3.397 | 0.236 | 1.024 | 11.682 | 12.955 | 0.090 | 2.443 | **31.827** | +0.501 (+1.6 %) | 4.416 | **33.799** | +0.369 (+1.1 %) |
+| per-synapse | 3.431 | 0.236 | 1.024 | 2.396 | 2.678 | 0.153 | 2.430 | **12.347** | — | 4.534 | **14.451** | — |
+| A | 3.467 | 0.236 | 1.024 | 2.405 | 1.280 | 0.021 | 2.449 | **10.881** | **−1.466 (−11.9 %)** | 4.559 | **12.991** | **−1.460 (−10.1 %)** |
+| B 2-bit | 3.392 | 0.236 | 1.024 | 2.315 | 3.604 | 0.067 | 2.469 | **13.107** | +0.760 (+6.2 %) | 4.394 | **15.032** | +0.581 (+4.0 %) |
+| B 3-bit | 3.397 | 0.236 | 1.024 | 2.327 | 3.601 | 0.090 | 2.443 | **13.118** | +0.771 (+6.2 %) | 4.416 | **15.090** | +0.639 (+4.4 %) |
 
 **single-layer 90 % placement (µJ per inference)**
 
 | model | synaptic | neuron | state | window | table | leak | comm (merged) | **total (merged)** | Δ vs per-syn | comm (unmerged) | **total (unmerged)** | Δ vs per-syn |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| per-synapse | 3.431 | 0.236 | 1.024 | 12.026 | 12.026 | 0.153 | 2.662 | **31.557** | — | 4.784 | **33.679** | — |
-| A | 3.455 | 0.236 | 1.024 | 11.850 | 1.433 | 0.020 | 2.727 | **20.745** | **−10.813 (−34.3 %)** | 4.716 | **22.734** | **−10.946 (−32.5 %)** |
-| B 2-bit | 3.432 | 0.236 | 1.024 | 12.007 | 13.461 | 0.067 | 2.767 | **32.994** | +1.437 (+4.6 %) | 4.775 | **35.002** | +1.323 (+3.9 %) |
-| B 3-bit | 3.406 | 0.236 | 1.024 | 11.641 | 13.050 | 0.090 | 2.683 | **32.130** | +0.573 (+1.8 %) | 4.637 | **34.084** | +0.405 (+1.2 %) |
+| per-synapse | 3.431 | 0.236 | 1.024 | 2.537 | 2.819 | 0.153 | 2.662 | **12.861** | — | 4.784 | **14.982** | — |
+| A | 3.455 | 0.236 | 1.024 | 2.500 | 1.433 | 0.020 | 2.727 | **11.395** | **−1.466 (−11.4 %)** | 4.716 | **13.383** | **−1.599 (−10.7 %)** |
+| B 2-bit | 3.432 | 0.236 | 1.024 | 2.533 | 3.987 | 0.067 | 2.767 | **14.046** | +1.185 (+9.2 %) | 4.775 | **16.054** | +1.072 (+7.2 %) |
+| B 3-bit | 3.406 | 0.236 | 1.024 | 2.455 | 3.865 | 0.090 | 2.683 | **13.760** | +0.899 (+7.0 %) | 4.637 | **15.714** | +0.732 (+4.9 %) |
 
 In both tables only the comm term changes between the merged and the unmerged
 column; Δ vs per-syn is the model's total minus the per-synapse total under the
 same comm convention. Weight leakage is reported separately (not in the total):
 1.995 / 2.016 / 1.973 / 1.976 µJ (double 100 %) and 1.995 / 2.009 / 1.996 / 1.981
 µJ (single 90 %) for per-synapse / A / B 2-bit / B 3-bit. If the weights are also
-in SRAM, add `weight_read = SOP × 10 pJ` to the total: 69.448 / 59.071 / 69.409 /
-69.570 µJ (double 100 %) and 69.680 / 59.136 / 71.127 / 69.980 µJ (single 90 %),
+in SRAM, add `weight_read = SOP × 10 pJ` to the total: 50.469 / 49.402 / 50.800 /
+50.861 µJ (double 100 %) and 50.983 / 49.786 / 52.178 / 51.609 µJ (single 90 %),
 merged column.
 
 Other per-inference numbers (double 100 % / single 90 %): rec_ops 1,202,608 (both);
@@ -201,11 +221,13 @@ peak occupancy 0 and zero waiting: no delay jitter. Only the transit time matter
 - The plain core-pair table (A) costs 1.87 / 1.40 points. The residual brings the
   cost down to about −0.07 / −0.89 points, but with a single seed the 2-bit and
   3-bit variants trade places between placements.
-- **Energy** (weights resident, delay table in SRAM, per inference): A is about
-  10.8 µJ cheaper than per-synapse (20.55 vs 31.33 on double 100 %), because the
-  D lookup is one per packet instead of one per connection. B is as expensive as
-  per-synapse (31.72–32.99 µJ): the per-connection residual lookup costs the same
-  10 pJ per connection as the original table read.
+- **Energy** (weights resident, delay table in SRAM, 64-bit packed-word
+  accesses, per inference): A is about 1.47 µJ cheaper than per-synapse
+  (10.88 vs 12.35 on double 100 %, 11.40 vs 12.86 on single 90 %), because D is
+  one word per merged packet instead of one word per (spike, target core) group.
+  B 2-bit is 6.2 % / 9.2 % more expensive than per-synapse (13.11 / 14.05 vs
+  12.35 / 12.86 µJ): the residual read adds one word per (spike, target core)
+  group.
 - **Communication** uses the 2B merged packet (lower than Study 1 / Study 2's per
   spike per target core accounting).
 
@@ -236,6 +258,7 @@ results/study2b_energy_mix90.json
 results/study2b_comm_double100.json
 results/study2b_comm_mix90.json
 results/study2b_total_energy.json
+results/study2b_memory_share.json
 results/study2b_buffer_peak_double100.json
 results/study2b_buffer_peak_mix90.json
 results/sim_corepair_jitter.json

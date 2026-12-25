@@ -5,10 +5,13 @@ Same accounting as Study 1 (scripts/study1_measure.py):
     syn        = sop * E_AC                 E_AC  = 0.9 pJ
     neu        = N*T*d_state * E_MAC        E_MAC = 4.6 pJ
     state      = N*T*d_state * 2 * E_ACC    E_ACC = 10 pJ
-    window_read= rec_ops * E_ACC
-    table_read = delay-table lookups * E_ACC
-                 per_syn: rec_ops;  A: one D lookup per merged packet;
-                 B: one D lookup per merged packet + rec_ops (residual)
+    window_read= packed-word window reads * E_ACC   (64-bit word, see
+                 measure_energy.py: ceil(1k/64) words per (spike, target core))
+    table_read = packed-word delay-table reads * E_ACC
+                 per_syn: ceil(6k/64) words per (spike, target core)
+                 A: 1 word per merged packet (D)
+                 B: 1 word per merged packet (D) + ceil(2k/64) words per
+                    (spike, target core) (residual)
     leak_sram  = (state_bits + win_bits + delay_bits) * P_LEAK * t_inf
     comm       = merged-packet comm per inference  (study2b_comm_<placement>.json)
     weight_leak= 173,588 * 32 bit * P_LEAK * t_inf   (reported separately)
@@ -63,8 +66,9 @@ def main():
             neu = N * T * D_STATE * E_MAC / 1e6
             state = N * T * D_STATE * 2 * E_ACC / 1e6
             window_read = float(ev["window_read_uJ"])
-            d_lookups = rec_ops if m == "per_syn" else packets
-            table_read = (d_lookups + (rec_ops if m in ("B_2bit", "B_3bit") else 0)) * E_ACC / 1e6
+            table_read = float(ev["table_read_uJ"])
+            window_words = float(ev.get("window_word_reads_per_inference", 0.0))
+            table_words = float(ev.get("table_word_reads_per_inference", 0.0))
             leak_sram = float(ev["total_leak_sram_uJ"])
             weight_leak = W_BITS * P_LEAK * t_inf_s * 1e6
             weight_read = sop * E_ACC / 1e6
@@ -73,7 +77,9 @@ def main():
             out[pl][m] = {
                 "synaptic_uJ": syn, "neuron_uJ": neu, "state_uJ": state,
                 "window_read_uJ": window_read, "table_read_uJ": table_read,
-                "d_lookups_per_inference": d_lookups,
+                "window_word_reads_per_inference": window_words,
+                "table_word_reads_per_inference": table_words,
+                "packets_merged_per_inference": packets,
                 "leak_sram_uJ": leak_sram, "comm_uJ": comm,
                 "comm_unmerged_uJ": comm_unm,
                 "total_w_res_d_sram_uJ": total,
@@ -82,8 +88,6 @@ def main():
                 "weight_read_uJ": weight_read,
                 "total_w_sram_d_sram_uJ": total + weight_read,
                 "delay_bits": ev["delay_bits"], "t_inf_us": ev["t_inf_us"],
-                "nreads_D": 1 if m != "per_syn" else None,
-                "nreads_residual": 1 if m in ("B_2bit", "B_3bit") else 0,
             }
         b = out[pl]["per_syn"]
         for m in MODELS:
