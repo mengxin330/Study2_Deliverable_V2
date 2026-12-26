@@ -12,7 +12,8 @@ word read, grouped by (spike, target core) --
     k = hidden2 neurons in the target core (counted from the placement)
     per_syn delay table  ceil(6k/64) words per (spike, target core)
     B residual           ceil(2k/64) words per (spike, target core)
-    spike window         ceil(1k/64) words per (spike, target core)
+    spike window         one source-neuron window row (L-1 bits, <= 63) = 1 word
+                         per (spike, target core)
     D (A, B)             one 6-bit value per merged packet -> 1 word per packet
     window read          E_ACC per word
     delay leak           delay_bits * P_LEAK * t_inf
@@ -169,7 +170,9 @@ def main():
     k = cnt[np.unique(assign_np)]
     w6 = int(np.ceil(k * 6 / 64).sum())
     w2 = int(np.ceil(k * 2 / 64).sum())
-    w1 = int(np.ceil(k * 1 / 64).sum())
+    # one source-neuron window row is L-1 bits (<= 63) -> one 64-bit word per
+    # (spike, target core) group, i.e. one word for each used core
+    w1 = int(k.size)
     print(f"words per spike: delay6 {w6}  residual2 {w2}  window1 {w1}  "
           f"(cores {k.size}, k {k.min()}..{k.max()})")
 

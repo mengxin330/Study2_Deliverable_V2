@@ -5,8 +5,9 @@ Same accounting as Study 1 (scripts/study1_measure.py):
     syn        = sop * E_AC                 E_AC  = 0.9 pJ
     neu        = N*T*d_state * E_MAC        E_MAC = 4.6 pJ
     state      = N*T*d_state * 2 * E_ACC    E_ACC = 10 pJ
-    window_read= packed-word window reads * E_ACC   (64-bit word, see
-                 measure_energy.py: ceil(1k/64) words per (spike, target core))
+    window_read= packed-word window reads * E_ACC   (64-bit word: one source-
+                 neuron window row, L-1 bits <= 63, = 1 word per (spike, target
+                 core) group; see measure_energy.py)
     table_read = packed-word delay-table reads * E_ACC
                  per_syn: ceil(6k/64) words per (spike, target core)
                  A: 1 word per merged packet (D)
